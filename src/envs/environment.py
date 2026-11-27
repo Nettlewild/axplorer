@@ -154,5 +154,7 @@ def do_score(data, args, executor=None):
                     n_invalid += invalid
 
     valid_data = [d for d in processed_data if d.score >= 0]
+    insertions = [d.last_insertions for d in valid_data]
+    deletions = [d.last_deletions for d in valid_data]
 
-    return valid_data, n_invalid, processed_data
+    return valid_data, n_invalid, insertions, deletions, processed_data

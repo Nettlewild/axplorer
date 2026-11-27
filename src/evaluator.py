@@ -74,6 +74,9 @@ def sample_and_score(model, args, stoi, itos, env, temp, temp_span=0):
 
     results = []
     total_invalid = 0
+    total_malformed = 0
+    avg_insertions = 0
+    avg_deletions = 0
     score_time = 0.0
     all_processed_data = []
     results_lock = threading.Lock()
@@ -81,16 +84,21 @@ def sample_and_score(model, args, stoi, itos, env, temp, temp_span=0):
     executor = ProcessPoolExecutor(max_workers=min(MAX_WORKERS, args.num_workers))
 
     def process_batches(batches):
-        nonlocal total_invalid, score_time
+        nonlocal total_malformed, total_invalid, avg_insertions, avg_deletions, score_time
         all_data = [batch_numpy[j] for batch_numpy in batches for j in range(batch_numpy.shape[0])]
         detok_results = detokenize(all_data, args, env, executor=executor)
+        n_malformed = len(all_data) - len(detok_results)
         # LOCAL SEARCH IN HERE
         score_start = time.time()
-        valid_data, n_invalid, processed_data = do_score(detok_results, args=args, executor=executor)
+        valid_data, n_invalid, insertions, deletions, processed_data = do_score(detok_results, args=args, executor=executor)
         score_end = time.time()
         with results_lock:
             results.extend(valid_data)
+            # think this is not needed: the number of invalid elements should be exactly n_invalid
             total_invalid += n_invalid
+            total_malformed += n_malformed
+            avg_insertions += sum(insertions)
+            avg_deletions += sum(deletions)
             score_time += score_end - score_start
             all_processed_data.extend(processed_data)
 
@@ -134,8 +142,12 @@ def sample_and_score(model, args, stoi, itos, env, temp, temp_span=0):
     else:
         num_local_searches = 0
     search_stats = {
+        "num_malformed": total_malformed,
         "num_local_searches": num_local_searches,
+        "num_valid": len(results),
         "num_invalid": total_invalid,
+        "avg_insertions": avg_insertions / num_local_searches if num_local_searches > 0 else 0,
+        "avg_deletions": avg_deletions / num_local_searches if num_local_searches > 0 else 0,
         "searches_per_second": num_local_searches / score_time if score_time > 0 else 0.0,
     }
 

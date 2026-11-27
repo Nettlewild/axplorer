@@ -24,6 +24,8 @@ class SquareDataPoint(DataPoint):
         self.N = N
         self.data = np.zeros((self.N, self.N), dtype=np.uint8)
         self.cycles = []
+        self.last_deletions = 0
+        self.last_insertions = 0
         self.optimum = self.read_optimum_from_file()
 
         if init:
@@ -54,6 +56,7 @@ class SquareDataPoint(DataPoint):
         self.features = ",".join(map(str, w))
 
     def _add_edges_greedily(self):
+        self.last_insertions = 0
         np.random.seed(None)
         adjmat_cycle = self.data @ self.data @ self.data
         allowed_edges = []
@@ -66,6 +69,7 @@ class SquareDataPoint(DataPoint):
             i, j = allowed_edges[np.random.randint(len(allowed_edges))]
             self.data[i, j] = 1
             self.data[j, i] = 1
+            self.last_insertions += 1
             new_allowed_edges = []
             adjmat_cycle = self.data @ self.data @ self.data
             for a, b in allowed_edges:
@@ -74,6 +78,7 @@ class SquareDataPoint(DataPoint):
             allowed_edges = new_allowed_edges
 
     def _remove_edges_greedily(self):
+        self.last_deletions = 0
         while self.cycles:
             edge_count = {}
             for cycle in self.cycles:
@@ -82,6 +87,7 @@ class SquareDataPoint(DataPoint):
             i, j = max(edge_count, key=edge_count.get)
             self.data[i, j] = 0
             self.data[j, i] = 0
+            self.last_deletions += 1
 
             remaining_cycles = []
             for cycle in self.cycles:
