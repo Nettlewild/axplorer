@@ -1,3 +1,4 @@
+import copy
 import queue
 import threading
 import time
@@ -11,6 +12,7 @@ import torch
 from src.datasets import detokenize
 from src.envs.environment import do_score, do_stats
 from src.utils import MAX_WORKERS
+
 
 logger = getLogger()
 
@@ -67,7 +69,7 @@ def cpu_sink(fn, decouple=False):
         sink.join()
 
 
-def sample_and_score(model, args, stoi, itos, env, temp, temp_span=0):
+def sample_and_score_NN(model, args, stoi, itos, env, temp, temp_span=0):
     sample_batch_size = args.gen_batch_size
     todo = args.num_samples_from_model // sample_batch_size
     DETOK_CHUNK_SIZE = 1
@@ -134,21 +136,56 @@ def sample_and_score(model, args, stoi, itos, env, temp, temp_span=0):
 
     do_stats(total_invalid, all_processed_data)
 
+    search_stats = make_search_stats(
+        args, len(all_processed_data), len(results), total_invalid, total_malformed, avg_insertions, avg_deletions, score_time
+    )
+    return results, search_stats
+
+
+def make_search_stats(args, n_processed, n_valid, n_invalid, n_malformed, sum_insertions, sum_deletions, score_time):
     # same rule as _do_score: always_search -> every sample, redeem_only -> only the invalid ones
     if args.always_search:
-        num_local_searches = len(all_processed_data)
+        num_local_searches = n_processed
     elif args.redeem_only:
-        num_local_searches = total_invalid
+        num_local_searches = n_invalid
     else:
         num_local_searches = 0
-    search_stats = {
-        "num_malformed": total_malformed,
+    return {
+        "num_malformed": n_malformed,
         "num_local_searches": num_local_searches,
-        "num_valid": len(results),
-        "num_invalid": total_invalid,
-        "avg_insertions": avg_insertions / num_local_searches if num_local_searches > 0 else 0,
-        "avg_deletions": avg_deletions / num_local_searches if num_local_searches > 0 else 0,
+        "num_valid": n_valid,
+        "num_invalid": n_invalid,
+        "avg_insertions": sum_insertions / num_local_searches if num_local_searches > 0 else 0,
+        "avg_deletions": sum_deletions / num_local_searches if num_local_searches > 0 else 0,
         "searches_per_second": num_local_searches / score_time if score_time > 0 else 0.0,
     }
 
-    return results, search_stats
+
+def sample_and_score_rnd_flip(population, args, env):
+    """
+    Random flip branch of train.py (--flip_ratio 1), used instead of the transformer.
+    Flips a copy of every graph of the population (DataPoint.random_flip), then scores it with do_score,
+    so local search is applied exactly as for the samples of the model (always_search / redeem_only).
+    Returns the valid graphs: they are the population of the next epoch.
+    """
+    if not population:
+        raise ValueError("random flip: empty population, nothing to flip")
+    # one generator per call, seeded from the global numpy stream (saved in the checkpoint): reproducible flips
+    rng = np.random.default_rng(np.random.randint(2**31 - 1))
+    flipped = []
+    for d in population:
+        c = copy.deepcopy(d)  # never modify the graphs of the current population in place
+        c.random_flip(args.edges_ratio, args.flip_prob, rng)
+        flipped.append(c)
+    n_flips = sum(c.last_flips for c in flipped)
+    logger.info(f"Random flip: {len(flipped)} graphs, {n_flips / len(flipped):.2f} flipped pairs per graph on average")
+
+    score_start = time.time()
+    valid_data, n_invalid, insertions, deletions, processed_data = do_score(flipped, args=args)
+    score_time = time.time() - score_start
+
+    do_stats(n_invalid, processed_data)
+    search_stats = make_search_stats(
+        args, len(processed_data), len(valid_data), n_invalid, 0, sum(insertions), sum(deletions), score_time
+    )
+    return valid_data, search_stats

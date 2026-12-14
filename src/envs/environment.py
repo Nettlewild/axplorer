@@ -26,6 +26,13 @@ class DataPoint(ABC):
     def local_search(self, improve_with_local_search):
         return
 
+    def random_flip(self, edges_ratio, flip_prob, rng):
+        """
+        Random perturbation used instead of the transformer (--flip_ratio 1).
+        Not a silent no-op like local_search: an environment without it must fail loudly.
+        """
+        raise NotImplementedError(f"random flip not implemented for {type(self).__name__}")
+
     @classmethod
     def _update_class_params(cls, pars):
         return

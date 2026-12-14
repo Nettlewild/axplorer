@@ -135,6 +135,25 @@ class SquareDataPoint(DataPoint):
             a, b, c, d = cycle
             self.cycles.append(((min(a, b), max(a, b)), (min(b, c), max(b, c)), (min(c, d), max(c, d)), (min(d, a), max(d, a))))
 
+    def random_flip(self, edges_ratio, flip_prob, rng):
+        """
+        Choose round(N(N-1)/2 * edges_ratio) vertex pairs i<j at random (existing edges or not),
+        then flip each of them (0 <-> 1) independently with probability flip_prob.
+        rng: np.random.Generator, so the flips do not depend on (nor change) the global numpy state.
+        """
+        rows, cols = np.triu_indices(self.N, k=1)
+        n_candidates = int(round(len(rows) * edges_ratio))
+        chosen = rng.choice(len(rows), size=n_candidates, replace=False)
+        chosen = chosen[rng.random(n_candidates) < flip_prob]
+        r, c = rows[chosen], cols[chosen]
+        self.data[r, c] ^= 1
+        self.data[c, r] = self.data[r, c]  # keep the adjacency matrix symmetric
+        self.last_flips = len(chosen)
+        # the flip can create 4-cycles: compute them now, otherwise calc_score would not see them
+        self._cycles_computation()
+        self.calc_features()
+        self.calc_score()
+
     def local_search(self, improve_with_local_search):
         # here I start from a dirty graph, so we need to compute 4-cycles first
         self._cycles_computation()

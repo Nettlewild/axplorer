@@ -4,7 +4,6 @@ import ctypes
 import gc
 import json
 import os
-import pickle
 import re
 import subprocess
 import sys
@@ -38,12 +37,11 @@ def bool_flag(s):
 def initialize_exp(params):
     """
     Initialize the experience:
-    - dump parameters
+    - create the dump folder
     - create a logger
+    params.pkl is NOT written here: train.py dumps it once the final values are known (seed, resumed parameters)
     """
-    # dump parameters
     get_dump_path(params)
-    pickle.dump(params, open(os.path.join(params.dump_path, "params.pkl"), "wb"))
 
     # get running command
     command = ["python", sys.argv[0]]
@@ -148,7 +146,29 @@ def save_run_state(dump_path, state):
 
 
 # num_local_searches dovrebbe essere sempre uguale... se lo è, togliere da csv (controlla)
-METRIC_FIELDS = ["epoch", "mean", "median", "top_1_percentile", "max", "num_local_searches", "num_invalid", "searches_per_second", "flops"]
+METRIC_FIELDS = [
+    "epoch", "mean", "median", "top_1_percentile", "max",
+    "num_local_searches", "num_invalid", "num_valid", "num_malformed", "avg_insertions", "avg_deletions",
+    "searches_per_second", "flops",
+]
+
+
+def _upgrade_metrics_header(metric_file):
+    """
+    A resumed run may have a metrics.csv written with an older METRIC_FIELDS: rewrite it with the current
+    columns (values missing in the old rows are left empty), so the rows appended now match the header.
+    """
+    with open(metric_file, "r", newline="") as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames == METRIC_FIELDS:
+            return
+        rows = list(reader)
+    tmp = metric_file + ".tmp"
+    with open(tmp, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=METRIC_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    os.replace(tmp, metric_file)  # atomic: a crash here never leaves a half-written metrics.csv
 
 
 def write_important_metrics(metrics, epoch, metric_file, command=None):
@@ -158,6 +178,8 @@ def write_important_metrics(metrics, epoch, metric_file, command=None):
             with open(os.path.join(os.path.dirname(metric_file), "command.txt"), "a") as f:
                 f.write(f"{command}\n")
         write_header = not os.path.isfile(metric_file) or os.path.getsize(metric_file) == 0
+        if not write_header:
+            _upgrade_metrics_header(metric_file)
         with open(metric_file, "a", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=METRIC_FIELDS)
             if write_header:
