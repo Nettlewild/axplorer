@@ -18,7 +18,7 @@ Synthetic principal informations to launch an experiment:
 
 -> To launch, you can run the command:
 
-`python train.py --env_name square --exp_name square_N33 --N 33 --encoding_tokens adjacency --pow2base 4 --make_object_canonical false --max_len 134 --batch_size 32 --learning_rate '5e-4' --augment_data_representation false --no_positional false --num_workers 16 --seed 0 --model_ratio 0 --flip_ratio 1 --edges_ratio 0.2 `
+`python train.py --env_name square --N 33 --encoding_tokens adjacency --pow2base 4 --make_object_canonical false --max_len 134 --batch_size 32 --learning_rate '5e-4' --augment_data_representation false --no_positional false --num_workers 16 --seed 0 --model_ratio 0 --flip_ratio 1 --edges_ratio 0.2 `
 
 -> To run a batch with different seeds, you can write an adapted version of grid-no-squares-launcher.sh for jean-zay.
 
